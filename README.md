@@ -10,11 +10,7 @@ A lightweight **client-side** Fabric mod for **Minecraft 26.4.1** that automatic
 >[!Note]
 >**The showcase video was recorded before the mod was renamed to Auto Elytra Swap.**
 
-https://github.com/user-attachments/assets/ffcaa746-b490-4e90-83f0-c5f6b972798e
-
-
-
-
+https://github.com/user-attachments/assets/f6235fe9-4864-403e-9f91-222876d5f960
 
 ## Features
 

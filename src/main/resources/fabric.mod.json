@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "autoelytraswap",
+  "version": "${version}",
+  "name": "Auto Elytra Swap",
+  "description": "Automatically replaces a broken elytra with a usable one from your inventory and seamlessly resumes flight on the client.",
+  "authors": [
+    "belgui77hz"
+  ],
+  "license": "GPL-3.0-only",
+  "icon": "assets/autoelytraswap/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "not.belgui77hz.autoelytraswap.client.AutoElytraSwapClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.4",
+    "java": ">=25"
+  }
+}

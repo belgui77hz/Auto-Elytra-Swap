@@ -1,0 +1,16 @@
+{
+  "key.category.autoelytraswap.main": "Auto Elytra Swap",
+  "key.autoelytraswap.toggle": "Toggle Auto Elytra Swap",
+  "autoelytraswap.midnightconfig.title": "Auto Elytra Swap",
+  "autoelytraswap.midnightconfig.category.general": "General",
+  "autoelytraswap.midnightconfig.enabled": "Auto-Swap Enabled",
+  "autoelytraswap.midnightconfig.chatMessages": "Chat Messages",
+  "autoelytraswap.midnightconfig.totemAnimation": "Totem Animation",
+  "autoelytraswap.message.prefix": "[AutoElytraSwap]",
+  "autoelytraswap.message.enabled": "Auto-swap enabled.",
+  "autoelytraswap.message.disabled": "Auto-swap disabled.",
+  "autoelytraswap.message.swapped": "Your broken elytra was swapped! ",
+  "autoelytraswap.message.details": "(%s/%s durability, %s %s left)",
+  "autoelytraswap.message.spare.one": "spare",
+  "autoelytraswap.message.spare.many": "spares"
+}

@@ -1,3 +1,4 @@
+// Copyright (C) 2026 belgui77hz
 package not.belgui77hz.autoelytraswap.client;
 
 import eu.midnightdust.lib.config.MidnightConfig;

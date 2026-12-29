@@ -1,7 +1,9 @@
+// Copyright (C) 2026 belgui77hz
 package not.belgui77hz.autoelytraswap.client;
 
 import eu.midnightdust.lib.config.MidnightConfig;
 import it.unimi.dsi.fastutil.objects.Object2IntMap;
+import java.util.OptionalInt;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -18,14 +20,16 @@ import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 public final class ElytraReplacer {
     private static final int CHESTPLATE_MENU_SLOT = 6;
-    private static final int HOTBAR_SIZE = 9;
     private static final int HOTBAR_MENU_OFFSET = 36;
     private static final int SWAP_COOLDOWN_TICKS = 2;
     private static final int MAX_RESUME_TICKS = 4;
+
+    private static final int UNBREAKING_WEIGHT = 100;
+    private static final int MENDING_BONUS = 50;
+    private static final int VANISHING_PENALTY = 50;
 
     private int swapCooldownTicks;
     private int resumeFlightTicks;
@@ -69,31 +73,22 @@ public final class ElytraReplacer {
             handlePendingFlightResume(player, connection);
         }
 
-        if (swapCooldownTicks > 0) {
+        if (swapCooldownTicks > 0
+                || player.containerMenu != player.inventoryMenu
+                || !player.inventoryMenu.getCarried().isEmpty()
+                || !isBrokenGlider(player.getItemBySlot(EquipmentSlot.CHEST))) {
             return;
         }
 
-        ItemStack carried = player.inventoryMenu.getCarried();
-        if (player.containerMenu != player.inventoryMenu || !carried.isEmpty()) {
-            return;
-        }
-
-        ItemStack chestStack = player.getItemBySlot(EquipmentSlot.CHEST);
-        if (!isBrokenGlider(chestStack)) {
-            return;
-        }
-
-        Inventory inventory = player.getInventory();
-        ReplacementMatch match = findBestReplacement(inventory);
+        InventoryScan scan = scanInventory(player.getInventory());
+        ReplacementMatch match = scan.best();
         if (match == null) {
             return;
         }
 
-        boolean shouldResumeFlight = player.isFallFlying() || canAttemptMidAirResume(player);
+        boolean shouldResumeFlight = player.isFallFlying()
+                || (isMidAir(player) && player.getDeltaMovement().y < 0.0);
         ItemStack displayIcon = match.stack().copy();
-        int newRemaining = match.remaining();
-        int newMax = match.stack().getMaxDamage();
-        int spareCount = countUsableGliders(inventory) - 1;
 
         swapWithChestSlot(gameMode, player, match.menuSlot());
         swapCooldownTicks = SWAP_COOLDOWN_TICKS;
@@ -103,7 +98,7 @@ public final class ElytraReplacer {
         }
 
         if (AutoElytraSwapConfig.chatMessages) {
-            sendSwapNotification(player, newRemaining, newMax, spareCount);
+            sendSwapNotification(player, match.remaining(), displayIcon.getMaxDamage(), scan.usableCount() - 1);
         }
 
         if (shouldResumeFlight) {
@@ -113,13 +108,13 @@ public final class ElytraReplacer {
     }
 
     private void handlePendingFlightResume(LocalPlayer player, ClientPacketListener connection) {
-        if (player.onGround() || player.isInWater() || player.onClimbable()) {
+        if (!isMidAir(player)) {
             resumeFlightTicks = 0;
             return;
         }
 
-        ItemStack chestStack = player.getItemBySlot(EquipmentSlot.CHEST);
-        if (!isUsableGlider(chestStack)) {
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        if (!isGlider(chest) || chest.nextDamageWillBreak()) {
             resumeFlightTicks = 0;
             return;
         }
@@ -131,9 +126,8 @@ public final class ElytraReplacer {
 
         // Player#tryToStartFallFlying only flips the client flag; mirror LocalPlayer by sending the packet.
         if (player.tryToStartFallFlying()) {
-            ServerboundPlayerCommandPacket packet = new ServerboundPlayerCommandPacket(
-                    player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING);
-            connection.send(packet);
+            connection.send(new ServerboundPlayerCommandPacket(
+                    player, ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
             resumeFlightTicks = 0;
             return;
         }
@@ -141,114 +135,101 @@ public final class ElytraReplacer {
         resumeFlightTicks--;
     }
 
-    private boolean canAttemptMidAirResume(LocalPlayer player) {
-        return !player.onGround() && !player.isInWater() && !player.onClimbable() && player.getDeltaMovement().y < 0.0;
+    private static boolean isMidAir(LocalPlayer player) {
+        return !player.onGround() && !player.isInLiquid() && !player.onClimbable();
     }
 
-    private boolean isBrokenGlider(ItemStack stack) {
-        return !stack.isEmpty() && stack.has(DataComponents.GLIDER) && stack.nextDamageWillBreak();
+    private static boolean isGlider(ItemStack stack) {
+        return !stack.isEmpty() && stack.has(DataComponents.GLIDER);
     }
 
-    private boolean isUsableGlider(ItemStack stack) {
-        return !stack.isEmpty()
-                && stack.has(DataComponents.GLIDER)
-                && !stack.nextDamageWillBreak()
-                && !hasBindingCurse(stack);
+    private static boolean isBrokenGlider(ItemStack stack) {
+        return isGlider(stack) && stack.nextDamageWillBreak();
     }
 
-    private boolean hasBindingCurse(ItemStack stack) {
-        for (Object2IntMap.Entry<Holder<Enchantment>> entry : stack.getEnchantments().entrySet()) {
-            if (entry.getKey().is(Enchantments.BINDING_CURSE)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private ReplacementMatch findBestReplacement(Inventory inventory) {
+    private static InventoryScan scanInventory(Inventory inventory) {
         ReplacementMatch best = null;
+        int usableCount = 0;
 
         for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
             ItemStack candidate = inventory.getItem(i);
-            if (!isUsableGlider(candidate)) {
+            if (!isGlider(candidate) || candidate.nextDamageWillBreak()) {
                 continue;
             }
 
+            OptionalInt score = evaluateEnchantments(candidate);
+            if (score.isEmpty()) {
+                continue;
+            }
+
+            usableCount++;
             int remaining = candidate.getMaxDamage() - candidate.getDamageValue();
-            int enchantScore = scoreEnchantments(candidate);
+            int enchantScore = score.getAsInt();
             if (isBetterCandidate(best, enchantScore, remaining)) {
-                int menuSlot = i < HOTBAR_SIZE ? HOTBAR_MENU_OFFSET + i : i;
+                int menuSlot = Inventory.isHotbarSlot(i) ? HOTBAR_MENU_OFFSET + i : i;
                 best = new ReplacementMatch(menuSlot, enchantScore, remaining, candidate);
             }
         }
 
-        return best;
+        return new InventoryScan(best, usableCount);
     }
 
-    private boolean isBetterCandidate(ReplacementMatch currentBest, int enchantScore, int remaining) {
+    private static OptionalInt evaluateEnchantments(ItemStack stack) {
+        int score = 0;
+        for (Object2IntMap.Entry<Holder<Enchantment>> entry : stack.getEnchantments().entrySet()) {
+            Holder<Enchantment> holder = entry.getKey();
+            if (holder.is(Enchantments.BINDING_CURSE)) {
+                return OptionalInt.empty();
+            }
+
+            if (holder.is(Enchantments.UNBREAKING)) {
+                score += entry.getIntValue() * UNBREAKING_WEIGHT;
+            } else if (holder.is(Enchantments.MENDING)) {
+                score += MENDING_BONUS;
+            } else if (holder.is(Enchantments.VANISHING_CURSE)) {
+                score -= VANISHING_PENALTY;
+            }
+        }
+        return OptionalInt.of(score);
+    }
+
+    private static boolean isBetterCandidate(ReplacementMatch currentBest, int enchantScore, int remaining) {
         if (currentBest == null) {
             return true;
         }
-
-        if (enchantScore != currentBest.enchantScore()) {
-            return enchantScore > currentBest.enchantScore();
-        }
-
-        return remaining > currentBest.remaining();
+        return enchantScore != currentBest.enchantScore()
+                ? enchantScore > currentBest.enchantScore()
+                : remaining > currentBest.remaining();
     }
 
-    private int scoreEnchantments(ItemStack stack) {
-        ItemEnchantments enchantments = stack.getEnchantments();
-        int score = 0;
-        for (Object2IntMap.Entry<Holder<Enchantment>> entry : enchantments.entrySet()) {
-            Holder<Enchantment> holder = entry.getKey();
-            int level = entry.getIntValue();
-            if (holder.is(Enchantments.UNBREAKING)) {
-                score += level * 100;
-            } else if (holder.is(Enchantments.MENDING)) {
-                score += 50;
-            } else if (holder.is(Enchantments.VANISHING_CURSE)) {
-                score -= 50;
-            } else {
-                score += level * 5;
-            }
-        }
-        return score;
-    }
-
-    private int countUsableGliders(Inventory inventory) {
-        int count = 0;
-        for (int i = 0; i < Inventory.INVENTORY_SIZE; i++) {
-            if (isUsableGlider(inventory.getItem(i))) {
-                count++;
-            }
-        }
-        return count;
-    }
-
-    private void swapWithChestSlot(MultiPlayerGameMode gameMode, LocalPlayer player, int sourceMenuSlot) {
+    private static void swapWithChestSlot(MultiPlayerGameMode gameMode, LocalPlayer player, int sourceMenuSlot) {
         int containerId = player.inventoryMenu.containerId;
         gameMode.handleContainerInput(containerId, sourceMenuSlot, 0, ContainerInput.PICKUP, player);
         gameMode.handleContainerInput(containerId, CHESTPLATE_MENU_SLOT, 0, ContainerInput.PICKUP, player);
         gameMode.handleContainerInput(containerId, sourceMenuSlot, 0, ContainerInput.PICKUP, player);
     }
 
-    private void sendSwapNotification(LocalPlayer player, int remaining, int max, int spareCount) {
+    private static void sendSwapNotification(LocalPlayer player, int remaining, int max, int spareCount) {
         String spareKey = spareCount == 1 ? "autoelytraswap.message.spare.one" : "autoelytraswap.message.spare.many";
-        Component spareLabel = Component.translatable(spareKey);
+        Component details = Component.translatable(
+                        "autoelytraswap.message.details",
+                        remaining,
+                        max,
+                        spareCount,
+                        Component.translatable(spareKey))
+                .withStyle(ChatFormatting.AQUA);
         MutableComponent body = Component.translatable("autoelytraswap.message.swapped")
                 .withStyle(ChatFormatting.YELLOW)
-                .append(Component.translatable("autoelytraswap.message.details", remaining, max, spareCount, spareLabel)
-                        .withStyle(ChatFormatting.AQUA));
+                .append(details);
         sendNotification(player, body);
     }
 
-    private void sendNotification(LocalPlayer player, Component body) {
-        MutableComponent prefix = Component.translatable("autoelytraswap.message.prefix")
+    private static void sendNotification(LocalPlayer player, Component body) {
+        MutableComponent message = Component.translatable("autoelytraswap.message.prefix")
                 .withStyle(ChatFormatting.LIGHT_PURPLE)
                 .append(Component.literal(": ").withStyle(ChatFormatting.GRAY))
                 .append(body);
-        player.sendSystemMessage(prefix);
+        player.sendSystemMessage(message);
     }
 
     private void resetState() {
@@ -257,4 +238,6 @@ public final class ElytraReplacer {
     }
 
     private record ReplacementMatch(int menuSlot, int enchantScore, int remaining, ItemStack stack) {}
+
+    private record InventoryScan(ReplacementMatch best, int usableCount) {}
 }

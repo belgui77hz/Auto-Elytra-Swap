@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1-mc-26.4.1] - 12-29-2026
+
+### Changed
+- Improved elytra selection performance by scanning the inventory and enchantments in a single pass.
+- Removed the bonus for unrelated enchantments so selection strictly follows Unbreaking, Mending, and Curse of Vanishing priorities.
+- Restricted the toggle keybind with `KeyMappingContext.IN_GAME` so it only triggers outside menus and avoids keybind conflicts in Controls.
+- Updated the mid-air flight recovery check from `isInWater()` to `isInLiquid()` to match vanilla `Player#tryToStartFallFlying()` behavior in water and lava.
+- Marked pure helper methods in `ElytraReplacer` as `private static`, replaced `HOTBAR_SIZE` with `Inventory.isHotbarSlot(i)`, and removed redundant enchantment evaluation from `handlePendingFlightResume` (along with `isUsableGlider`).
+- Updated Fabric API to `0.170.1+26.4.1`.
+
 ## [0.1.0-mc-26.4.1] - 12-22-2026
 
 ### Added
